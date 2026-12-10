@@ -35,3 +35,15 @@ def strict_json_equal(a: Any, b: Any) -> bool:
             return False
         return all(strict_json_equal(x, y) for x, y in zip(a, b))
     return a == b
+
+
+def payload_matches_duplicate(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
+    """
+    Compare two event payloads for duplicate detection:
+    Same session_id, seq, and all payload fields, except `received_at` may differ.
+    """
+    keys_a = {k for k in a.keys() if k != "received_at"}
+    keys_b = {k for k in b.keys() if k != "received_at"}
+    if keys_a != keys_b:
+        return False
+    return all(strict_json_equal(a[k], b[k]) for k in keys_a)

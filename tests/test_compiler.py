@@ -366,4 +366,77 @@ def test_negative_numbers_home_geo_and_shorthands() -> None:
     }
 
 
+def test_multi_rule_winning_decision_filters_reason_codes() -> None:
+    rs = {
+        "version": "R-MULTI",
+        "default": {"decision": "APPROVE", "reason": "NONE"},
+        "rules": [
+            {
+                "id": "R-H1",
+                "priority": 10,
+                "enabled": True,
+                "text": (
+                    "If the amount is 1000 Taka or more, then hold it for the analysts "
+                    "as an account takeover, and keep checking the rest."
+                ),
+            },
+            {
+                "id": "R-D1",
+                "priority": 20,
+                "enabled": True,
+                "text": (
+                    "If the amount is 2000 Taka or more, then decline it as mule activity, "
+                    "and keep checking the rest."
+                ),
+            },
+            {
+                "id": "R-D2",
+                "priority": 30,
+                "enabled": True,
+                "text": (
+                    "If the amount is 3000 Taka or more, then decline it as card testing, "
+                    "and freeze the account, and don't check any further rules."
+                ),
+            },
+        ],
+    }
+    compiled = compile_ruleset(rs)
+    sess = SessionState(
+        session_id="S-M",
+        night_start="2026-12-10T22:30:00+06:00",
+        night_end="2026-12-11T04:00:00+06:00",
+        hold_capacity_per_hour=5,
+        gap_timeout_ms=1500,
+        accounts={"A-1": AccountState("A-1", "C-1", balance=50000)},
+        compiled_rules=compiled.rules,
+        referenced_facts=compiled.referenced_facts,
+    )
+    ev = {
+        "session_id": "S-M",
+        "seq": 2,
+        "type": "BILL_PAY",
+        "ts": "2026-12-10T23:00:00+06:00",
+        "received_at": "2026-12-10T23:00:00+06:00",
+        "customer": {
+            "id": "C-1",
+            "segment": "SALARIED",
+            "age_band": "26-35",
+            "account_age_days": 10,
+            "last_active_days": 1,
+            "avg_monthly_out": 1000,
+            "home_geo": "Dhaka",
+        },
+        "account_id": "A-1",
+        "amount": 5000,
+        "biller_category": "GAS",
+    }
+    res = evaluate_live_ruleset(sess, ev)
+    assert res.decision == "DECLINE"
+    assert res.matched_rules == ["R-H1", "R-D1", "R-D2"]
+    # Only reasons from DECLINE rules (winning decision), NOT HOLD's ACCOUNT_TAKEOVER!
+    assert res.reason_codes == ["MULE_ACTIVITY", "CARD_TESTING"]
+    assert res.freeze_flag is True
+
+
+
 

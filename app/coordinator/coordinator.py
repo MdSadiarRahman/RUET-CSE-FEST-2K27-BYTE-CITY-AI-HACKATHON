@@ -18,7 +18,7 @@ from app.db.storage import (
 from app.engine.evaluator import evaluate_live_ruleset
 from app.engine.ledger import LedgerMutation
 from app.engine.pipeline import process_business_event
-from app.schemas.responses import make_ack, strict_json_equal
+from app.schemas.responses import make_ack, payload_matches_duplicate
 from app.validation.validator import (
     ValidationError,
     parse_raw_json_object,
@@ -105,7 +105,7 @@ class NightWatchCoordinator:
             # 1. Duplicate / payload mismatch against processed seqs
             existing = session.processed_by_seq.get(seq)
             if existing is not None:
-                if strict_json_equal(existing.payload, payload):
+                if payload_matches_duplicate(existing.payload, payload):
                     return existing.response.status, existing.response.body
                 return 409, {"error": "PAYLOAD_MISMATCH"}
 
@@ -116,7 +116,7 @@ class NightWatchCoordinator:
             # 3. Duplicate / payload mismatch against currently buffered pending seq
             pending_existing = rt.pending.get(seq)
             if pending_existing is not None:
-                if not strict_json_equal(pending_existing.payload, payload):
+                if not payload_matches_duplicate(pending_existing.payload, payload):
                     return 409, {"error": "PAYLOAD_MISMATCH"}
                 wait_future = pending_existing.future
             else:
@@ -147,7 +147,7 @@ class NightWatchCoordinator:
             if existing_session is not None:
                 rec = existing_session.processed_by_seq.get(seq)
                 if rec is not None:
-                    if strict_json_equal(rec.payload, payload):
+                    if payload_matches_duplicate(rec.payload, payload):
                         return rec.response.status, rec.response.body
                     return 409, {"error": "PAYLOAD_MISMATCH"}
                 if seq < existing_session.next_expected_seq:

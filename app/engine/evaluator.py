@@ -131,6 +131,8 @@ def evaluate_live_ruleset(session: SessionState, event: Dict[str, Any]) -> RuleE
 
     ordered_reasons: List[str] = []
     for o in matched_outcomes:
+        if o["decision"] != best_decision:
+            continue
         r = o["reason"]
         if r != "NONE" and r not in ordered_reasons:
             ordered_reasons.append(r)

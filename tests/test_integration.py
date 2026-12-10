@@ -138,8 +138,10 @@ async def test_duplicate_mismatch_dropped_and_stale_seq(tmp_path: Path) -> None:
             }
             assert (await client.post("/decide", json=upd3)).status_code == 200
 
-            # Duplicate of seq=2 MUST still return original HOLD response!
-            r2_dup = await client.post("/decide", json=ev2)
+            # Duplicate of seq=2 MUST still return original HOLD response even when received_at differs!
+            ev2_diff_recv = copy.deepcopy(ev2)
+            ev2_diff_recv["received_at"] = "2026-12-10T22:42:15+06:00"
+            r2_dup = await client.post("/decide", json=ev2_diff_recv)
             assert r2_dup.status_code == 200
             assert r2_dup.json() == r2.json()
 
