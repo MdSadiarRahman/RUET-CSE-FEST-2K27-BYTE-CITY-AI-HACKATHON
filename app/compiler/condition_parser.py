@@ -123,14 +123,14 @@ def _match_feature_or_fact_subject(
     raw_combined = raw_low or full_low
 
     # 1. Historical Features (f.*)
-    # Latest fields
-    if re.search(r"\b(?:last|latest)\b.*\bmemo\b", s):
+    # Latest fields (word order independent: "the latest memo" or "memo of the latest earlier transfer")
+    if "memo" in s and ("last" in s or "latest" in s or "most recent" in s or "earlier" in s):
         if "cash-out" in s or "cashout" in s or "outgoing" in s:
             return "f.last_out_memo"
         return "f.last_memo"
-    if re.search(r"\b(?:last|latest)\b.*\b(?:password\s+)?reset\s+method\b", s):
+    if "method" in s and ("last" in s or "latest" in s or "most recent" in s or "earlier" in s):
         return "f.last_reset_method"
-    if re.search(r"\b(?:last|latest)\b.*\bnew\s+device\b", s):
+    if "new device" in s and ("last" in s or "latest" in s or "most recent" in s or "earlier" in s or "device change" in s):
         return "f.new_device"
 
     # Minutes since
@@ -141,7 +141,7 @@ def _match_feature_or_fact_subject(
             return "f.mins_since_device_change"
         if "password reset" in s or "password was reset" in full_low:
             return "f.mins_since_reset"
-        if "failed" in s or "fail" in s:
+        if "failed" in s or "fail" in s or "unsuccessful" in s or "false" in s or "did not" in s:
             return "f.mins_since_fail"
         if "login" in s or "log in" in s or "logged in" in s:
             return "f.mins_since_login"
@@ -192,7 +192,7 @@ def _match_feature_or_fact_subject(
                 return f"f.out_sum_{w}m"
 
     # Counts
-    if ("failed" in s or "fail" in s) and ("login" in s or "log in" in s or "logged in" in s):
+    if ("failed" in s or "fail" in s or "unsuccessful" in s or "false" in s or "did not" in s) and ("login" in s or "log in" in s or "logged in" in s):
         if "device" in s and w == 30:
             return "f.dev_fail_30m"
         if w == 25:
@@ -235,7 +235,7 @@ def _match_feature_or_fact_subject(
         return "account.balance"
     if re.search(r"\bhour\b|\bdhaka\s+hour\b|\bclock\s+in\s+dhaka\b", s):
         return "txn.hour"
-    if re.search(r"\bgeo\s+is\s+home\b|\bwhether\s+(?:the\s+)?(?:event(?:'s)?\s+)?(?:geo|city|district|location)\s+is\b.*\b(?:home|usual)\b|\bmade\s+(?:in|from)\s+(?:the\s+)?customer(?:'s)?\s+(?:home|usual)\b", s) or "same as" in full_low:
+    if re.search(r"\bgeo\s+is\s+home\b|\bwhether\b.*\b(?:home|usual)|\bmade\s+(?:in|from)\s+(?:the\s+)?customer(?:'s)?\s+(?:home|usual)", s) or "same as" in full_low:
         return "txn.geo_is_home"
     if re.search(r"\bpercent(?:age)?\s+of\s+(?:the\s+)?(?:customer(?:'s)?\s+)?(?:average\s+)?monthly\s+out", s):
         return "txn.amount_pct_of_monthly_avg"
@@ -341,14 +341,21 @@ def parse_leaf_phrase(raw_leaf: str, quotes: List[str]) -> Dict[str, Any]:
         if low == phrase or re.fullmatch(rf"(?:the\s+|this\s+)?(?:event|transfer|customer|payment)\s+(?:is\s+|was\s+)?{re.escape(phrase)}", low):
             return {"fact": fact_name, "op": "eq", "value": enum_val}
 
-    # Night 0 / natural shorthands:
-    # "it's a transfer to a payee they have never paid before"
-    if re.search(r"\btransfer\b.*\bpayee\b.*\bnever\s+paid\s+before\b", low):
-        return {"fact": "counterparty.is_new", "op": "eq", "value": True}
-    if re.search(r"\bpayee\b.*\bnever\s+paid\s+before\b|\bpayee\s+is\s+new\b", low):
-        return {"fact": "counterparty.is_new", "op": "eq", "value": True}
-    if re.search(r"\bconfirmed\b.*\bfraud(?:ster)?\b", low) and "equals" not in low and "is equal" not in low:
-        return {"fact": "counterparty.confirmed_fraud", "op": "eq", "value": True}
+    # Night 0 / natural shorthands (skip if an explicit operator phrase is present!):
+    has_explicit_op = bool(
+        re.search(
+            r"\b(?:equals|is\s+equal\s+to|is\s+not\s+equal\s+to|is\s+something\s+other\s+than|is\s+(?:one|none)\s+of|is\s+missing)\b",
+            low,
+        )
+    )
+    if not has_explicit_op:
+        # "it's a transfer to a payee they have never paid before"
+        if re.search(r"\btransfer\b.*\bpayee\b.*\bnever\s+paid\s+before\b", low):
+            return {"fact": "counterparty.is_new", "op": "eq", "value": True}
+        if re.search(r"\bpayee\b.*\bnever\s+paid\s+before\b|\bpayee\s+is\s+new\b", low):
+            return {"fact": "counterparty.is_new", "op": "eq", "value": True}
+        if re.search(r"\bconfirmed\b.*\bfraud(?:ster)?\b", low):
+            return {"fact": "counterparty.confirmed_fraud", "op": "eq", "value": True}
     if re.fullmatch(r"(?:it'?s\s+a|it\s+is\s+a|the\s+event\s+is\s+a)?\s*(login|device change|sim swap|password reset|beneficiary add|transfer|mfs cash-?out|card payment|bill payment|salary credit|incoming remittance|analyst verdict)", low):
         m_et = re.search(r"(login|device change|sim swap|password reset|beneficiary add|transfer|mfs cash-?out|card payment|bill payment|salary credit|incoming remittance|analyst verdict)$", low)
         assert m_et is not None
@@ -425,22 +432,31 @@ def parse_leaf_phrase(raw_leaf: str, quotes: List[str]) -> Dict[str, Any]:
         ("lt", rf"less\s+than\s+(-?\d+){unit_opt}"),
     ]
 
+    # Select the rightmost boundary match so inner filter predicates like
+    # "whose amount is at least 10000 in the 60 minutes before this event is 2 or more"
+    # always match the outer comparison ("2 or more") rather than the inner predicate ("at least 10000").
+    best_match: Optional[Tuple[int, str, re.Match[str]]] = None
     for op_name, pat in boundary_patterns:
-        # Match boundary (supporting negative numbers like -5 via (?:^|\s) instead of \b)
-        m_b = re.search(rf"(.*?)(?:^|\s){pat}(.*)$", without_window, flags=re.IGNORECASE)
-        if m_b:
-            before_part = m_b.group(1).strip()
-            num_val = int(m_b.group(2))
-            after_part = m_b.group(3).strip()
-            # Combine subject context from before + after + full text
-            subj_combined = _clean_text(f"{before_part} {after_part}".lower())
-            # Strip trailing linking verbs like "is" / "was" / "are"
-            subj_combined = re.sub(r"\b(?:is|was|are|were|has|have)\s*$", "", subj_combined).strip()
-            fact = _match_feature_or_fact_subject(subj_combined, window, low, leaf_masked.lower())
-            return {"fact": fact, "op": op_name, "value": num_val}
+        for m_b in re.finditer(rf"(?:^|\s){pat}", without_window, flags=re.IGNORECASE):
+            pos = m_b.start(1)
+            if best_match is None or pos > best_match[0]:
+                best_match = (pos, op_name, m_b)
 
-    # 6. Explicit equality ("<subj> equals <val>" / "<subj> is equal to <val>" / "<subj> is <val>")
-    m_eq = re.match(r"^(.*?)\s+(?:equals|is\s+equal\s+to|is)\s+(.*)$", no_paren, flags=re.IGNORECASE)
+    if best_match is not None:
+        _, op_name, m_b = best_match
+        before_part = without_window[: m_b.start()].strip()
+        num_val = int(m_b.group(1))
+        after_part = without_window[m_b.end() :].strip()
+        subj_combined = _clean_text(f"{before_part} {after_part}".lower())
+        subj_combined = re.sub(r"\b(?:is|was|are|were|has|have)\s*$", "", subj_combined).strip()
+        fact = _match_feature_or_fact_subject(subj_combined, window, low, leaf_masked.lower())
+        return {"fact": fact, "op": op_name, "value": num_val}
+
+    # 6. Explicit equality: prioritize 'equals' / 'is equal to' over bare 'is' so subjects
+    # like "whether the payee is new equals the number 1" split at 'equals', not inner 'is'.
+    m_eq = re.match(r"^(.*)\s+(?:equals|is\s+equal\s+to)\s+(.*)$", no_paren, flags=re.IGNORECASE)
+    if not m_eq:
+        m_eq = re.match(r"^(.*)\s+is\s+(.*)$", no_paren, flags=re.IGNORECASE)
     if m_eq:
         subj = _clean_text(m_eq.group(1).lower())
         val_raw = _clean_text(m_eq.group(2))
@@ -470,11 +486,17 @@ _LIST_TAIL_PAT = (
 
 
 def _mask_protected_spans(scan: str, chars: List[str]) -> str:
-    """Mask operator-internal 'or' and list tails without consuming following clauses."""
+    """Mask operator-internal 'or', noun-list 'or', and list tails without consuming following clauses."""
     for op_pat in (
         r"\bor\s+more\b",
         r"\bor\s+less\b",
         r"\bor\s+null\b",
+        r"\btransfers?\s+or\s+mfs\s+cash-?outs?\b",
+        r"\btransfers?\s+or\s+logins?\b",
+        r"\blogins?\s+or\s+transfers?\b",
+        r"\btransfers?,\s*mfs\s+cash-?outs?,\s*card\s+payments?\s+or\s+bill\s+payments?\b",
+        r"\bcard\s+payments?\s+or\s+bill\s+payments?\b",
+        r"\bcity\s+or\s+district\b",
         rf"\bis\s+(?:one|none)\s+of(?:\s+these)?\s*:?\s*{_LIST_TAIL_PAT}",
         rf"\bcontains\s+any\s+of(?:\s+these,?\s*ignoring\s+case\s*:?|\s+an\s+empty\s+list[^,;]*)\s*{_LIST_TAIL_PAT}?",
     ):
@@ -550,13 +572,6 @@ def parse_condition_text(text: str, quotes: List[str]) -> Dict[str, Any]:
 
     low = s.lower()
 
-    # Empty list of conditions (§1.7)
-    if "empty list of conditions" in low:
-        if "all of" in low or "always true" in low:
-            return {"all": []}
-        if "any" in low or "one of" in low or "never true" in low:
-            return {"any": []}
-
     # Explicit group headers starting at the beginning of the clause:
     # "all of these: ...", "any one of these: ...", "three things come together: ..."
     m_all_hdr = re.match(
@@ -588,6 +603,13 @@ def parse_condition_text(text: str, quotes: List[str]) -> Dict[str, Any]:
     or_parts = _find_top_level_splits(s, "or")
     if len(or_parts) > 1:
         return {"any": [parse_condition_text(p, quotes) for p in or_parts]}
+
+    # Empty list of conditions (§1.7) - checked after top-level splits
+    if "empty list of conditions" in low:
+        if "all of" in low or "always true" in low:
+            return {"all": []}
+        if "any" in low or "one of" in low or "never true" in low:
+            return {"any": []}
 
     # Explicit 'it is not the case that ...'
     m_not = re.match(r"^it\s+is\s+not\s+the\s+case\s+that\s+(.*)$", s, flags=re.IGNORECASE)
