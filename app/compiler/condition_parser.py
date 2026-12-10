@@ -98,12 +98,12 @@ def _extract_list_values(raw: str, quotes: List[str]) -> List[Any]:
 
 
 def _extract_window_minutes(low: str) -> Optional[int]:
-    m = re.search(r"\b(?:in|during)\s+the\s+(?:last\s+|past\s+)?(\d+)\s+minutes?(?:\s+before)?", low)
+    m = re.search(
+        r"\b(?:in|during|over|within)\s+(?:the\s+)?(?:last\s+|past\s+|previous\s+)?(\d+)\s+minutes?(?:\s+before)?\b",
+        low,
+    )
     if m:
         return int(m.group(1))
-    m2 = re.search(r"\bwithin\s+(?:the\s+)?(?:last\s+|past\s+)?(\d+)\s+minutes?\b", low)
-    if m2:
-        return int(m2.group(1))
     return None
 
 
@@ -182,7 +182,7 @@ def _match_feature_or_fact_subject(
     if "sum" in s or "total" in s:
         if ("transfer" in s and ("login" in s or "log in" in s)) and w == 60:
             return "f.cust_amt_60m"
-        if "never paid" in s or "first_seen" in s or "new payee" in s:
+        if "never paid" in s or "new payee" in s or "first_seen" in raw_combined or "first seen" in raw_combined:
             if w == 90:
                 return "f.out_new_sum_90m"
         if "outgoing" in s or ("transfer" in s and "mfs" in s):
@@ -235,9 +235,8 @@ def _match_feature_or_fact_subject(
         return "account.balance"
     if re.search(r"\bhour\b|\bdhaka\s+hour\b|\bclock\s+in\s+dhaka\b", s):
         return "txn.hour"
-    if re.search(r"\bhome\s+(?:city|district|geo)\b|\bgeo\s+is\s+home\b|\busual\s+(?:city|district)\b", s) and "same as" not in full_low:
-        if "whether" in s or "same" in full_low or "home" in s:
-            return "txn.geo_is_home" if "geo" in s or "whether" in s or "made in" in s else "event.customer.home_geo"
+    if re.search(r"\bgeo\s+is\s+home\b|\bwhether\s+(?:the\s+)?(?:event(?:'s)?\s+)?(?:geo|city|district|location)\s+is\b.*\b(?:home|usual)\b|\bmade\s+(?:in|from)\s+(?:the\s+)?customer(?:'s)?\s+(?:home|usual)\b", s) or "same as" in full_low:
+        return "txn.geo_is_home"
     if re.search(r"\bpercent(?:age)?\s+of\s+(?:the\s+)?(?:customer(?:'s)?\s+)?(?:average\s+)?monthly\s+out", s):
         return "txn.amount_pct_of_monthly_avg"
     if re.search(r"\bwhether\s+the\s+payee\s+is\s+new\b|\bpayee\s+(?:is\s+new|never\s+paid\s+before)\b", s):
@@ -255,7 +254,7 @@ def _match_feature_or_fact_subject(
             return "event.type"
         if re.search(r"\b(?:transaction\s+|payment\s+|transfer\s+)?amount\b", s) and "percent" not in s and "%" not in s and "monthly" not in s:
             return "event.amount"
-        if re.search(r"\baccount\s*id\b|\bsource\s+account\b", s) and "payee" not in s and "counterparty" not in s and "beneficiary" not in s and "age" not in s:
+        if re.search(r"\baccount\s*id\b|\bsource\s+account\b|\bcustomer(?:'s)?\s+own\s+account\b", s) and "payee" not in s and "counterparty" not in s and "beneficiary" not in s and "age" not in s:
             return "event.account_id"
         if re.search(r"\bcustomer(?:'s)?\s+segment\b|\bsegment\b", s):
             return "event.customer.segment"
@@ -267,7 +266,7 @@ def _match_feature_or_fact_subject(
             return "event.customer.last_active_days"
         if re.search(r"\baverage\s+monthly\s+out|\bmonthly\s+average\s+outgoing\b", s) and "percent" not in s and "%" not in s:
             return "event.customer.avg_monthly_out"
-        if re.search(r"\bhome\s+(?:geo|city|district)\b|\busual\s+(?:city|district)\b", s):
+        if re.search(r"\bhome[\s_]+(?:geo|city|district)\b|\busual\s+(?:city|district)\b", s):
             return "event.customer.home_geo"
         if re.search(r"\bcustomer(?:'s)?\s+id\b", s):
             return "event.customer.id"
@@ -309,13 +308,13 @@ def _match_feature_or_fact_subject(
             return "event.beneficiary.account_id"
         if re.search(r"\bold\s+device\b|\bdevice\s+before\s+the\s+change\b", s):
             return "event.old_device_id"
-        if re.search(r"\bnew\s+device\b", s):
+        if re.search(r"\bnew\s+device\b|\bdevice\s+after\s+the\s+change\b", s):
             return "event.new_device_id"
-        if re.search(r"\breset\s+method\b|\bmethod\b", s):
+        if re.search(r"\breset\s+method\b|\bhow\s+the\s+password\s+was\s+reset\b|\bmethod\b", s):
             return "event.method"
-        if re.search(r"\bdevice\s+id\b|\bthe\s+device\s+used\b", s):
+        if re.search(r"\bdevice\s+id\b|\bthe\s+device\s+used\b|\bthe\s+device\b", s):
             return "event.device_id"
-        if re.search(r"\b(?:city|district|place|location|geo)\b", s):
+        if re.search(r"\b(?:city|district|place|location|geo)\b|\bwhere\s+this\s+event\s+was\s+made\b", s):
             return "event.geo"
         if re.search(r"\bwhether\s+the\s+login\s+(?:worked|succeeded)\b", s):
             return "event.success"
@@ -354,13 +353,15 @@ def parse_leaf_phrase(raw_leaf: str, quotes: List[str]) -> Dict[str, Any]:
         m_et = re.search(r"(login|device change|sim swap|password reset|beneficiary add|transfer|mfs cash-?out|card payment|bill payment|salary credit|incoming remittance|analyst verdict)$", low)
         assert m_et is not None
         return {"fact": "event.type", "op": "eq", "value": PLAIN_EVENT_TYPE_MAP[m_et.group(1)]}
-    if re.fullmatch(r"(?:the\s+)?customer\s+is\s+(student|salaried|business|elderly|expat_family|expat family|general)", low):
-        seg = re.search(r"(student|salaried|business|elderly|expat_family|expat family|general)$", low).group(1)  # type: ignore[union-attr]
+    if re.fullmatch(r"(?:the\s+|a\s+|an\s+)?customer(?:\s+is(?:\s+an?)?)?\s+(student|salaried|business|elderly|expat_family|expat family|general)(?:\s+customers?)?", low):
+        seg = re.search(r"(student|salaried|business|elderly|expat_family|expat family|general)(?:\s+customers?)?$", low).group(1)  # type: ignore[union-attr]
         return {"fact": "event.customer.segment", "op": "eq", "value": PLAIN_ENUM_VALUE_MAP[seg]}
-    if re.fullmatch(r"(?:the\s+)?customer\s+is\s+aged\s+(18-25|26-35|36-45|46-59|60\+|60 or more)", low):
+    if re.fullmatch(r"(?:the\s+|a\s+)?customer(?:\s+is)?\s+aged\s+(18-25|26-35|36-45|46-59|60\+|60 or more)", low):
         ab = low.split("aged ")[1].strip()
         val = "60+" if ab == "60 or more" else ab
         return {"fact": "event.customer.age_band", "op": "eq", "value": val}
+    if re.search(r"\bmade\s+(?:in|from)\s+(?:the\s+)?customer(?:'s)?\s+(?:home|usual)\s+(?:city|district|geo)\b", low) and "whether" not in low:
+        return {"fact": "txn.geo_is_home", "op": "eq", "value": True}
     if re.search(r"\blogin\s+(?:failed|did\s+not\s+work)\b", low) and "times" not in low and "minutes" not in low:
         return {"fact": "event.success", "op": "eq", "value": False}
     if re.search(r"\blogin\s+(?:succeeded|worked)\b", low) and "times" not in low and "minutes" not in low:
@@ -425,8 +426,8 @@ def parse_leaf_phrase(raw_leaf: str, quotes: List[str]) -> Dict[str, Any]:
     ]
 
     for op_name, pat in boundary_patterns:
-        # Match boundary at end of without_window (or followed by noun like "outgoing payments")
-        m_b = re.search(rf"(.*?)\b{pat}(.*)$", without_window, flags=re.IGNORECASE)
+        # Match boundary (supporting negative numbers like -5 via (?:^|\s) instead of \b)
+        m_b = re.search(rf"(.*?)(?:^|\s){pat}(.*)$", without_window, flags=re.IGNORECASE)
         if m_b:
             before_part = m_b.group(1).strip()
             num_val = int(m_b.group(2))

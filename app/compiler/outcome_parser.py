@@ -84,7 +84,7 @@ def extract_outcome_and_condition(raw_text: str) -> Tuple[ParsedRuleText, List[s
     # 5. Strip trailing stop sentence/clause first
     work = masked
     work = re.sub(
-        r"(?:,\s*(?:and\s+)?|\.\s*)(?:once that matches,?\s*)?(?:don'?t check any further rules|do not check any further rules|keep checking the rest)\.?\s*$",
+        r"(?:,\s*(?:and\s+)?|\.\s*)(?:(?:once|when)\s+that\s+matches,?\s*|if\s+(?:it|that)\s+matches,?\s*)?(?:don'?t check any further rules|do not check any further rules|keep checking the rest)\.?\s*$",
         "",
         work,
         flags=re.IGNORECASE,

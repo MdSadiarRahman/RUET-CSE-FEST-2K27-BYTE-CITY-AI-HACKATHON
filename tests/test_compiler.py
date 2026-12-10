@@ -337,3 +337,33 @@ def test_list_followed_by_and_condition_splits_cleanly() -> None:
     }
 
 
+def test_negative_numbers_home_geo_and_shorthands() -> None:
+    rs = {
+        "version": "R-NEG",
+        "default": {"decision": "APPROVE", "reason": "NONE"},
+        "rules": [
+            {
+                "id": "R-NEG-1",
+                "priority": 1,
+                "enabled": True,
+                "text": (
+                    'If the customer\'s home_geo is "Dhaka", and the available balance is -5 or more, '
+                    "and the customer is an elderly customer, and the customer is aged 60 or more, "
+                    "then decline it as a dormant reactivation. If it matches, don't check any further rules."
+                ),
+            }
+        ],
+    }
+    compiled = compile_ruleset(rs)
+    assert compiled.rules[0]["stop"] is True
+    assert compiled.rules[0]["when"] == {
+        "all": [
+            {"fact": "event.customer.home_geo", "op": "eq", "value": "Dhaka"},
+            {"fact": "account.balance", "op": "gte", "value": -5},
+            {"fact": "event.customer.segment", "op": "eq", "value": "ELDERLY"},
+            {"fact": "event.customer.age_band", "op": "eq", "value": "60+"},
+        ]
+    }
+
+
+
