@@ -47,6 +47,15 @@ docker build -t night-watch .
 docker run -p 8080:8080 night-watch
 ```
 
+## Production Deployment (Railway)
+- **Branch:** `night-watch` (`railway.toml` pins `Dockerfile` build, `numReplicas = 1`, `sleepApplication = false`, and `/health` healthcheck).
+- **Single Worker:** Uvicorn runs with `--workers 1` so all concurrent requests share the in-memory out-of-order coordinator and per-session locks.
+- **Persistent Storage:** Mount a Railway Volume at `/data` and set:
+  - `DB_PATH=/data/night_watch.db`
+  - `REQUEST_TIMEOUT_S=7.5`
+  - `LOG_LEVEL=INFO`
+  - (`PORT` is injected automatically by Railway.)
+
 ## Open-Source Libraries & AI Tools Used
 - **Open-Source Libraries:** FastAPI, Uvicorn, Starlette, Pydantic, HTTPX, Pytest, pytest-asyncio
 - **AI Coding Assistants:** Google Antigravity (Gemini)
