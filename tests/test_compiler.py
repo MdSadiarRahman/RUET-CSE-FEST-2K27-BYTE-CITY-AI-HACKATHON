@@ -309,3 +309,31 @@ def test_hidden_fraud_family_rules_compilation() -> None:
         "value": 3,
     }
 
+
+def test_list_followed_by_and_condition_splits_cleanly() -> None:
+    rs = {
+        "version": "R-LIST",
+        "default": {"decision": "APPROVE", "reason": "NONE"},
+        "rules": [
+            {
+                "id": "R-L1",
+                "priority": 1,
+                "enabled": True,
+                "text": (
+                    'If the memo contains any of these, ignoring case: "cash", "bonus", or "gift", '
+                    'and the transfer rail is one of RTGS, NPSB, and the amount is 10000 Taka or more, '
+                    "then hold it for the analysts as a social engineering scam, and don't check any further rules."
+                ),
+            }
+        ],
+    }
+    compiled = compile_ruleset(rs)
+    assert compiled.rules[0]["when"] == {
+        "all": [
+            {"fact": "event.memo", "op": "contains_any", "value": ["cash", "bonus", "gift"]},
+            {"fact": "event.rail", "op": "in", "value": ["RTGS", "NPSB"]},
+            {"fact": "event.amount", "op": "gte", "value": 10000},
+        ]
+    }
+
+

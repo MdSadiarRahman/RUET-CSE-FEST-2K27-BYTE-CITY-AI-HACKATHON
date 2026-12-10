@@ -376,7 +376,7 @@ def parse_leaf_phrase(raw_leaf: str, quotes: List[str]) -> Dict[str, Any]:
         return {"fact": fact, "op": "is_missing", "value": None}
 
     # 2. contains_any
-    m_ca = re.match(r"^(.*?)\s+contains\s+any\s+of(?:\s+these,?\s*ignoring\s+case:|\s+an\s+empty\s+list.*?:?)\s*(.*)$", no_paren, flags=re.IGNORECASE)
+    m_ca = re.match(r"^(.*?)\s+contains\s+any\s+of(?:\s+these,?\s*ignoring\s+case\s*:?|\s+an\s+empty\s+list.*?:?)\s*(.*)$", no_paren, flags=re.IGNORECASE)
     if m_ca:
         fact = _match_feature_or_fact_subject(m_ca.group(1).lower(), window, low, leaf_masked.lower())
         vals = _extract_list_values(m_ca.group(2), quotes)
@@ -455,6 +455,34 @@ def parse_leaf_phrase(raw_leaf: str, quotes: List[str]) -> Dict[str, Any]:
 # Recursive-descent logical group parser (all / any / not)
 # ======================================================================
 
+_LIST_ITEM_PAT = (
+    r"(?:__Q\d+__|true|false|null|-?\d+"
+    r"|(?:the\s+)?(?:number|string)\s+(?:-?\d+|__Q\d+__)"
+    r"|NPSB|BEFTN|RTGS|INTERNAL|ONLINE|POS|FRAUD|LEGIT"
+    r"|STUDENT|SALARIED|BUSINESS|ELDERLY|EXPAT_FAMILY|GENERAL"
+    r"|18-25|26-35|36-45|46-59|60\+)"
+)
+_LIST_TAIL_PAT = (
+    rf"(?:an\s+empty\s+list(?:\s+of\s+values)?(?:,\s*which\s+is\s+(?:never|always)\s+true)?"
+    rf"|{_LIST_ITEM_PAT}(?:\s*,\s*(?:(?:or|and)\s+)?{_LIST_ITEM_PAT}|\s+(?:or|and)\s+{_LIST_ITEM_PAT})*)"
+)
+
+
+def _mask_protected_spans(scan: str, chars: List[str]) -> str:
+    """Mask operator-internal 'or' and list tails without consuming following clauses."""
+    for op_pat in (
+        r"\bor\s+more\b",
+        r"\bor\s+less\b",
+        r"\bor\s+null\b",
+        rf"\bis\s+(?:one|none)\s+of(?:\s+these)?\s*:?\s*{_LIST_TAIL_PAT}",
+        rf"\bcontains\s+any\s+of(?:\s+these,?\s*ignoring\s+case\s*:?|\s+an\s+empty\s+list[^,;]*)\s*{_LIST_TAIL_PAT}?",
+    ):
+        for m in re.finditer(op_pat, scan, flags=re.IGNORECASE):
+            for k in range(m.start(), m.end()):
+                chars[k] = "_"
+    return "".join(chars)
+
+
 def _find_top_level_splits(s: str, sep_word: str) -> List[str]:
     """
     Split `s` on logical `sep_word` ('and' or 'or') at parenthesis depth 0,
@@ -472,19 +500,7 @@ def _find_top_level_splits(s: str, sep_word: str) -> List[str]:
         elif paren_depth > 0:
             protected[i] = "_"
     masked_s = "".join(protected)
-
-    # Mask "or more", "or less", "or null", "or not" (unlikely) and "60 or more"
-    for op_pat in (
-        r"\bor\s+more\b",
-        r"\bor\s+less\b",
-        r"\bor\s+null\b",
-        r"\bis\s+(?:one|none)\s+of\b[^.;]*",
-        r"\bcontains\s+any\s+of\b[^.;]*",
-    ):
-        for m in re.finditer(op_pat, masked_s, flags=re.IGNORECASE):
-            for k in range(m.start(), m.end()):
-                protected[k] = "_"
-    scan = "".join(protected)
+    scan = _mask_protected_spans(masked_s, protected)
 
     tokens_positions: List[Tuple[int, int]] = []
     # Track depth of explicit 'both'/'either' pairs so inner 'and'/'or' stays inside them
@@ -610,17 +626,7 @@ def _split_colon_list(body: str, default_conj: str) -> List[str]:
             chars[i] = "_"
     scan = "".join(chars)
 
-    for op_pat in (
-        r"\bor\s+more\b",
-        r"\bor\s+less\b",
-        r"\bor\s+null\b",
-        r"\bis\s+(?:one|none)\s+of\b[^.;]*",
-        r"\bcontains\s+any\s+of\b[^.;]*",
-    ):
-        for m in re.finditer(op_pat, scan, flags=re.IGNORECASE):
-            for k in range(m.start(), m.end()):
-                chars[k] = "_"
-    scan = "".join(chars)
+    scan = _mask_protected_spans("".join(chars), chars)
 
     # Split at top-level commas (outside nested both/either)
     split_spans: List[Tuple[int, int]] = []
